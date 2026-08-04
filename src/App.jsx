@@ -228,20 +228,59 @@ function SourceBadge({ src }) {
 
 const totalSources = SECTIONS_CONFIG.flatMap(s=>s.sources).length;
 
+function ApiKeyInput({ apiKey, onChange }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div style={{background:"#fff",borderRadius:10,padding:"11px 14px",marginBottom:14,border:"1px solid #e0e0e0",display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+      <span style={{fontSize:12,fontWeight:700,color:"#555",whiteSpace:"nowrap"}}>🔑 Clé API Anthropic</span>
+      <div style={{flex:1,minWidth:220,display:"flex",gap:6,alignItems:"center"}}>
+        <input
+          type={show?"text":"password"}
+          value={apiKey}
+          onChange={e=>onChange(e.target.value)}
+          placeholder="sk-ant-api03-…"
+          style={{flex:1,border:"1px solid #ddd",borderRadius:6,padding:"5px 9px",fontSize:12,fontFamily:"monospace",outline:"none"}}
+        />
+        <button onClick={()=>setShow(s=>!s)} style={{background:"none",border:"1px solid #ddd",borderRadius:6,padding:"5px 8px",fontSize:11,cursor:"pointer",color:"#888"}}>
+          {show?"Masquer":"Voir"}
+        </button>
+      </div>
+      {apiKey
+        ? <span style={{fontSize:11,color:"#2E7D32",fontWeight:600}}>✓ Clé enregistrée</span>
+        : <span style={{fontSize:11,color:"#E65100"}}>Requise pour générer</span>
+      }
+    </div>
+  );
+}
+
 export default function App() {
   const [newsletter, setNewsletter] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [showSources, setShowSources] = useState(false);
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem("anthropic_api_key") || "");
+
+  const handleApiKey = (val) => {
+    setApiKey(val);
+    if (val) localStorage.setItem("anthropic_api_key", val);
+    else localStorage.removeItem("anthropic_api_key");
+  };
 
   const generate = async () => {
+    if (!apiKey) { setError("Veuillez saisir votre clé API Anthropic."); return; }
     setLoading(true); setError(null); setNewsletter(null);
     const today = new Date().toLocaleDateString("fr-BE",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
     try {
       const res = await fetch("https://api.anthropic.com/v1/messages",{
-        method:"POST",headers:{"Content-Type":"application/json"},
+        method:"POST",
+        headers:{
+          "Content-Type":"application/json",
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
         body:JSON.stringify({
-          model:"claude-sonnet-4-20250514",max_tokens:6000,
+          model:"claude-sonnet-4-20250514",max_tokens:8000,
           tools:[{type:"web_search_20250305",name:"web_search"}],
           system:SYSTEM_PROMPT,
           messages:[{role:"user",content:`Génère la newsletter hebdomadaire du ${today}. Recherche les actualités récentes de cette semaine pour chaque section.`}]
@@ -252,6 +291,7 @@ export default function App() {
       const txt = data.content.filter(b=>b.type==="text").map(b=>b.text).join("");
       const clean = txt.replace(/```json|```/g,"").trim();
       const s=clean.indexOf("{"),e=clean.lastIndexOf("}");
+      if(s===-1||e===-1) throw new Error("Réponse invalide du modèle (JSON introuvable).");
       setNewsletter(JSON.parse(clean.slice(s,e+1)));
     } catch(err) { setError("Erreur : "+err.message); }
     finally { setLoading(false); }
@@ -272,6 +312,8 @@ export default function App() {
   return (
     <div style={{fontFamily:"'Segoe UI',system-ui,sans-serif",maxWidth:820,margin:"0 auto",padding:"18px 13px",background:"#f7f8fa",minHeight:"100vh"}}>
 
+      <ApiKeyInput apiKey={apiKey} onChange={handleApiKey}/>
+
       {/* Header */}
       <div style={{
         background:"linear-gradient(135deg,#1B5E20 0%,#2E7D32 55%,#388E3C 100%)",
@@ -288,11 +330,11 @@ export default function App() {
           </div>
         </div>
         <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-          <button onClick={generate} disabled={loading} style={{
-            background:loading?"rgba(255,255,255,0.2)":"#fff",
-            color:loading?"rgba(255,255,255,0.7)":"#2E7D32",
+          <button onClick={generate} disabled={loading||!apiKey} style={{
+            background:(loading||!apiKey)?"rgba(255,255,255,0.2)":"#fff",
+            color:(loading||!apiKey)?"rgba(255,255,255,0.7)":"#2E7D32",
             border:"none",borderRadius:8,padding:"8px 18px",
-            fontWeight:700,fontSize:13,cursor:loading?"not-allowed":"pointer",
+            fontWeight:700,fontSize:13,cursor:(loading||!apiKey)?"not-allowed":"pointer",
             boxShadow:"0 2px 8px rgba(0,0,0,0.15)"
           }}>{loading?"⏳ Génération en cours…":"⚡ Générer la newsletter"}</button>
           {newsletter && <>
